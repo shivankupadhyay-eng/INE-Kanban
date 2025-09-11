@@ -1,11 +1,14 @@
 from rest_framework import generics, status, viewsets
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
-from .models import Board, Column, Card, AuditLog
-from .serializers import BoardSerializer, ColumnSerializer, CardSerializer, AuditLogSerializer
+from .models import Board, Column, Card, AuditLog, Notification
+from .serializers import BoardSerializer, ColumnSerializer, CardSerializer, AuditLogSerializer, NotificationSerializer
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework.views import APIView
 from django.contrib.auth import get_user_model
+from .utils.redis_helpers import push_notification,get_notifications
+from rest_framework.decorators import api_view
+from rest_framework.response import Response
 
 User = get_user_model()
 
@@ -48,7 +51,6 @@ class GetOrCreateUserAPIView(APIView):
             "created": created  # tells if it's signup (True) or login (False)
         }, status=status.HTTP_200_OK)
 
-# Board APIs
 class BoardViewSet(viewsets.ModelViewSet):
     queryset = Board.objects.all()
     serializer_class = BoardSerializer
@@ -56,10 +58,15 @@ class BoardViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         board = serializer.save(owner=self.request.user)
-        AuditLog.objects.create(board=board, user=self.request.user, action="BoardCreated", details={"title": board.title})
+        AuditLog.objects.create(
+            board=board,
+            user=self.request.user,
+            action="BoardCreated",
+            details={"title": board.title}
+        )
 
 
-# Column APIs
+# ---------- Columns ----------
 class ColumnViewSet(viewsets.ModelViewSet):
     queryset = Column.objects.all()
     serializer_class = ColumnSerializer
@@ -67,29 +74,53 @@ class ColumnViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         column = serializer.save()
-        AuditLog.objects.create(board=column.board, user=self.request.user, action="ColumnCreated", details={"title": column.title})
+        AuditLog.objects.create(
+            board=column.board,
+            user=self.request.user,
+            action="ColumnCreated",
+            details={"title": column.title}
+        )
 
 
-# Card APIs
+
+
 class CardViewSet(viewsets.ModelViewSet):
     queryset = Card.objects.all()
     serializer_class = CardSerializer
     permission_classes = [IsAuthenticated]
-
     def perform_create(self, serializer):
         card = serializer.save()
-        AuditLog.objects.create(board=card.column.board, user=self.request.user, action="CardCreated", details={"title": card.title})
+        AuditLog.objects.create(
+            board=card.column.board,
+            user=self.request.user,
+            action="CardCreated",
+            details={"id": card.id, "title": card.title}
+        )
+        if card.assignee:
+            notif = {"type": "CardAssigned", "card_id": card.id, "title": card.title}
+            Notification.objects.create(user=card.assignee, type="CardAssigned", payload=notif)
+            push_notification(card.assignee.id, notif)   
 
     def perform_update(self, serializer):
         card = serializer.save()
-        AuditLog.objects.create(board=card.column.board, user=self.request.user, action="CardUpdated", details={"id": card.id})
+        AuditLog.objects.create(
+            board=card.column.board,
+            user=self.request.user,
+            action="CardUpdated",
+            details={"id": card.id, "title": card.title}
+        )
 
     def perform_destroy(self, instance):
-        AuditLog.objects.create(board=instance.column.board, user=self.request.user, action="CardDeleted", details={"id": instance.id})
+        AuditLog.objects.create(
+            board=instance.column.board,
+            user=self.request.user,
+            action="CardDeleted",
+            details={"id": instance.id, "title": instance.title}
+        )
         instance.delete()
 
 
-# Audit Logs
+# ---------- Audit Logs ----------
 class AuditLogListView(generics.ListAPIView):
     serializer_class = AuditLogSerializer
     permission_classes = [IsAuthenticated]
@@ -97,3 +128,17 @@ class AuditLogListView(generics.ListAPIView):
     def get_queryset(self):
         board_id = self.kwargs["board_id"]
         return AuditLog.objects.filter(board_id=board_id).order_by("-timestamp")
+
+
+# ---------- Notifications ----------
+class NotificationListView(generics.ListAPIView):
+    serializer_class = NotificationSerializer
+    permission_classes = [IsAuthenticated]
+
+    def list(self, request, *args, **kwargs):
+        db_data = Notification.objects.filter(user=request.user).order_by("-created_at")[:20]
+        redis_data = get_notifications(request.user.id)
+        return Response({
+            "db": NotificationSerializer(db_data, many=True).data,
+            "redis": redis_data
+        })

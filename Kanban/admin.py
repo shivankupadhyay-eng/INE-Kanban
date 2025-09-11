@@ -1,5 +1,5 @@
 from django.contrib import admin
-from . models import Board, Column, Card, AuditLog, CustomUser
+from . models import Board, Column, Card, AuditLog, CustomUser, Notification
 
 
 @admin.register(CustomUser)
@@ -37,3 +37,7 @@ class CardAdmin(admin.ModelAdmin):
 @admin.register(AuditLog)
 class AuditLogAdmin(admin.ModelAdmin):
     list_display = ('board', 'user', 'action', 'details', 'timestamp')
+
+@admin.register(Notification)
+class NotificationAdmin(admin.ModelAdmin):
+    list_display = ('user', 'type', 'payload', 'read', 'created_at')

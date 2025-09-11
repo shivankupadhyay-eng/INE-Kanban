@@ -75,3 +75,11 @@ class AuditLog(models.Model):
     action = models.CharField(max_length=50)   # e.g., "CardCreated", "CardMoved"
     details = models.JSONField(default=dict, blank=True)  # store flexible data
     timestamp = models.DateTimeField(auto_now_add=True)
+
+
+class Notification(models.Model):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    type = models.CharField(max_length=50)
+    payload = models.JSONField()
+    read = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)

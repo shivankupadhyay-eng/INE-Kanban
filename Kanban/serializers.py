@@ -1,13 +1,11 @@
 from rest_framework import serializers
-from django.contrib.auth.models import User
-from .models import Board, Column, Card, AuditLog
+from .models import Board, Column, Card, AuditLog, Notification, CustomUser
 
 
 class UserSerializer(serializers.ModelSerializer):
     class Meta:
-        model = User
-        fields = ["id", "username", "email"]
-
+        model = CustomUser
+        fields = "__all__"
 
 class CardSerializer(serializers.ModelSerializer):
 
@@ -37,4 +35,10 @@ class AuditLogSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = AuditLog
+        fields = "__all__"
+
+
+class NotificationSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Notification
         fields = "__all__"
